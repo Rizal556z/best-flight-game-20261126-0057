@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Merpati Sky Run — a flight game over the islands</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a141c; font-family: "Segoe UI", system-ui, sans-serif; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* --- HUD: lit glass panels over the 3D view --- */
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #e8f4ff; }
+  #hud.hidden { display: none; }
+  .panel { background: rgba(8, 20, 28, 0.62); border: 1px solid rgba(255, 176, 32, 0.45); border-radius: 8px; box-shadow: 0 0 14px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(64, 160, 255, 0.12); }
+  .gauge { display: inline-block; padding: 6px 14px 5px; margin-right: 8px; text-align: center; }
+  .gauge .label { font-size: 11px; letter-spacing: 2px; color: #ffb020; }
+  .gauge .value { font-family: "Cascadia Mono", Consolas, monospace; font-size: 26px; font-weight: 700; line-height: 1.05; text-shadow: 0 0 8px rgba(120, 200, 255, 0.8); }
+  .gauge .unit { font-size: 11px; color: #9fc4dd; }
+  #hud-top-left { position: absolute; top: 12px; left: 12px; }
+  #hud-top-right { position: absolute; top: 12px; right: 12px; text-align: right; }
+  #hud-top-right .panel { padding: 8px 14px; margin-bottom: 8px; }
+  #hud-score { font-family: Consolas, monospace; font-size: 26px; font-weight: 700; color: #ffb020; text-shadow: 0 0 10px rgba(255, 176, 32, 0.7); }
+  #hud-rings, #hud-mission { font-size: 13px; letter-spacing: 1px; }
+  #hud-timer { font-family: Consolas, monospace; font-size: 18px; font-weight: 700; color: #e8f4ff; }
+  #hud-timer.urgent { color: #ff5a4a; }
+  #compass-wrap { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); }
+  #compass { display: block; border-radius: 6px; }
+  #hud-bottom { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: flex-end; gap: 12px; }
+  #horizon { border-radius: 50%; border: 2px solid rgba(255, 176, 32, 0.6); background: rgba(8, 20, 28, 0.6); }
+  .bars { padding: 10px 14px; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; letter-spacing: 1px; }
+  .bar { width: 170px; height: 12px; background: rgba(255, 255, 255, 0.14); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 6px; }
+  #fuel-fill { background: linear-gradient(90deg, #2aff5a, #9dff6a); width: 100%; }
+  #fuel-fill.low { background: linear-gradient(90deg, #ff5a4a, #ff9a3a); }
+  #throttle-fill { background: linear-gradient(90deg, #3f8fd2, #9fd8ef); width: 0%; }
+  #hud-target { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); padding: 8px 18px; font-family: Consolas, monospace; font-size: 17px; font-weight: 700; letter-spacing: 1px; color: #ffd97a; white-space: nowrap; }
+  #toast { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); padding: 10px 26px; font-size: 24px; font-weight: 800; letter-spacing: 2px; color: #fff; opacity: 0; transition: opacity 0.2s; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }
+  #toast.show { opacity: 1; }
+  #toast.good { color: #7dff9a; }
+  #toast.info { color: #ffd97a; }
+  #hud-stall { position: absolute; top: 34%; left: 50%; transform: translateX(-50%); padding: 8px 20px; font-size: 20px; font-weight: 800; letter-spacing: 3px; color: #ff5a4a; border: 2px solid #ff5a4a; border-radius: 6px; background: rgba(40, 0, 0, 0.5); display: none; }
+  #hud-stall.show { display: block; }
+
+  /* --- Full-screen overlays: title, pause, end --- */
+  .screen { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(4, 12, 18, 0.55); color: #e8f4ff; text-align: center; }
+  .screen.hidden { display: none; }
+  .card { max-width: 640px; padding: 34px 44px; background: rgba(8, 20, 28, 0.78); border: 1px solid rgba(255, 176, 32, 0.5); border-radius: 14px; box-shadow: 0 0 40px rgba(0, 0, 0, 0.6); }
+  .card h1 { margin: 0 0 4px; font-size: 46px; letter-spacing: 4px; color: #ffb020; text-shadow: 0 0 18px rgba(255, 176, 32, 0.55); }
+  .card h2 { margin: 0 0 14px; font-size: 26px; letter-spacing: 2px; color: #ffb020; }
+  .card .sub { margin: 0 0 18px; font-size: 16px; color: #bcd8ec; }
+  .missions { text-align: left; margin: 0 auto 16px; display: inline-block; }
+  .missions div { margin: 8px 0; font-size: 15px; }
+  .missions b { color: #ffb020; font-family: Consolas, monospace; }
+  .controls { font-size: 13px; line-height: 1.7; color: #9fc4dd; margin-bottom: 16px; }
+  .controls b { color: #e8f4ff; }
+  #title-best { font-family: Consolas, monospace; font-size: 14px; letter-spacing: 2px; color: #7dff9a; margin-bottom: 18px; }
+  .cta { font-size: 18px; font-weight: 700; letter-spacing: 2px; color: #fff; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+  #end-lines { font-size: 16px; line-height: 1.9; margin-bottom: 18px; }
+  #end-lines div:first-child { color: #bcd8ec; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game" aria-label="Merpati Sky Run: fly the propeller plane through the rings over the islands and land on the runway"></canvas>
+<p id="status" role="status" aria-live="polite"></p>
+
+<div id="hud" class="hidden">
+  <div id="hud-top-left">
+    <div class="gauge panel"><div class="label">ALTITUDE</div><div class="value"><span id="hud-alt">00000</span> <span class="unit">FT</span></div></div>
+    <div class="gauge panel"><div class="label">AIRSPEED</div><div class="value"><span id="hud-spd">0</span> <span class="unit">KT</span></div></div>
+    <div class="gauge panel"><div class="label">HEADING</div><div class="value"><span id="hud-hdg">000° N</span></div></div>
+  </div>
+  <div id="compass-wrap"><canvas id="compass" width="360" height="34"></canvas></div>
+  <div id="hud-top-right">
+    <div class="panel"><div class="label" style="font-size:11px;letter-spacing:2px;color:#ffb020">SCORE</div><div id="hud-score">0</div><div id="hud-rings">0 / 10</div><div id="hud-mission">RING RUN</div><div id="hud-timer"></div></div>
+  </div>
+  <div id="hud-bottom">
+    <canvas id="horizon" width="130" height="130"></canvas>
+    <div class="bars panel">
+      <div class="bar-row"><span id="fuel-text">FUEL 100%</span><div class="bar"><div id="fuel-fill"></div></div></div>
+      <div class="bar-row"><span>THROTTLE</span><div class="bar"><div id="throttle-fill"></div></div></div>
+      <div class="bar-row" style="color:#9fc4dd">ARROWS fly &nbsp;·&nbsp; W/S throttle &nbsp;·&nbsp; MOUSE steers &nbsp;·&nbsp; P pause &nbsp;·&nbsp; M sound</div>
+    </div>
+  </div>
+  <div id="hud-target" class="panel"></div>
+  <div id="toast"></div>
+  <div id="hud-stall">⚠ STALL — NOSE DOWN, THROTTLE UP ⚠</div>
+</div>
+
+<div id="screen-title" class="screen">
+  <div class="card">
+    <h1>MERPATI SKY RUN</h1>
+    <p class="sub">A flight game over the Merpati Islands — fly the rings, mind the fuel, bring her home.</p>
+    <div class="missions">
+      <div><b>[1]</b> RING RUN — ten rings around Merpati Island. Clean flying, no hurry.</div>
+      <div><b>[2]</b> ISLAND HOP — twelve rings across the chain, then land on the runway.</div>
+      <div><b>[3]</b> STORM RUN — fourteen rings, a crosswind, and a clock that will not wait.</div>
+    </div>
+    <div class="controls">
+      <b>↑ ↓</b> pitch &nbsp;·&nbsp; <b>← →</b> bank &nbsp;·&nbsp; <b>W / S</b> throttle &nbsp;·&nbsp; <b>MOUSE</b> steers &nbsp;·&nbsp; <b>SHIFT</b> full power<br>
+      Fly through the gold rings — the centre pays double. Land on the runway to refuel.
+    </div>
+    <div id="title-best">NO SORTIES FLOWN YET — MAKE THE FIRST ONE COUNT</div>
+    <div class="cta">PRESS ENTER OR CLICK TO FLY</div>
+  </div>
+</div>
+
+<div id="screen-pause" class="screen hidden">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <p class="sub">The Merpati holds her place in the sky. Press P or click to keep flying.</p>
+    <div class="cta">PRESS P TO RESUME</div>
+  </div>
+</div>
+
+<div id="screen-end" class="screen hidden">
+  <div class="card">
+    <h2 id="end-title">SORTIE COMPLETE</h2>
+    <div id="end-lines"></div>
+    <div class="cta">PRESS SPACE TO FLY AGAIN</div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
